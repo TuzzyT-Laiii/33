@@ -1,11 +1,11 @@
-"""图3：真实推理需求下，算电协同仍带来稳定收益（第三节）。
+"""结果稿主文图 2（文件名沿用 fig3）：闲置算力承接推理情景下的需求侧柔性，面板按第二章 2.1–2.4 排列。
 
-a 推理加到上限 75% 时，每个网格 11 类机群中最低的协同节省（六边形格网地图，USD/MWh，0.5 一档离散色），
-  海域内嵌直方图兼色标，下方为 14 个合并分区的箱线图；
-b 实施成本存活曲线：实施成本为横轴时仍有净收益的网格–机群组合占比；下方为节省占供能成本与占总成本（机群设备 + 供能）的比例；
-c 争用与互补：被推理占用的闲置比例 vs 协同保留率，虚线为完全争用（保留率 = 1 − 占用比例）；
-d 保留率分解：转移电量比 × 每 MWh 转移电量价值比，背景为等保留率线；
-e 剩余收益的地区差异：训练机群保留率 vs 风电装机占比（点色为不做协同时的市电占比），右侧为各机群的秩相关系数。
+2.1 a 推理加到上限 75% 时每个网格 11 类机群中最低的柔性节省（六边形格网地图 + 直方图色标 + 14 区箱线图）；
+    b 实施成本下仍有净收益的比例，下方为节省占供能成本的比例（四档推理强度）。
+2.2 c 节省保留率随被推理占用的闲置（争用与互补）；d 相同承接量（平均闲置的 0.1、0.2）下节省、减排、接入容量削减的保留率。
+2.3 e 保留率分解：转移电量比 × 每 MWh 转移电量价值比。
+2.4 f 五个用途的保留率随风电装机占比的变化。
+d 的输入见 results/fig2-v46-20261130（analysis/prepare_fig2_v46.py 生成）。
 """
 import cartopy.crs as ccrs
 import geopandas as gpd
@@ -19,8 +19,8 @@ import pandas as pd
 from scipy.stats import spearmanr
 
 from stable_limited_figs_common import (COLORS, DARK, GROUP, INNER, INPUT, RESIDUAL, SCENARIOS, SEQ, baseline, csv,
-                                        export, guides, hex_mosaic, land_axes, map_layers, paired, panel, setup,
-                                        shade, use)
+                                        export, guides, hex_mosaic, land_axes, map_layers, paired, panel,
+                                        scenario_axis, setup, shade, use)
 
 LEVELS = [0, .25, .5, .75]
 USES = ['HPC', 'CLD', 'SAI', 'TRN', 'INF']
@@ -55,6 +55,47 @@ def regions(loc):
     pts = gpd.GeoDataFrame(index=loc.index, geometry=gpd.points_from_xy(loc.lon, loc.lat), crs=4326).to_crs(8857)
     near = gpd.sjoin_nearest(pts, countries[['SUBREGION', 'geometry']].to_crs(8857), how='left')
     return near[~near.index.duplicated()].SUBREGION.map(MERGE).reindex(loc.index)
+
+METRICS = [('saving', 'Saving', '#1B3F70'), ('emission', 'Emission cut', '#17646C'),
+           ('capacity', 'Capacity avoided', '#C0623F')]
+
+
+def equal_absorption(fig):
+    """d：相同承接量下三项保留率。行为 11 类机群，三列为节省、减排、接入容量削减；空心为承接 0.1，实心为 0.2（承接不到 0.2 的只画 0.1）。"""
+    r = pd.read_csv(RESIDUAL.parent / 'fig2-v46-20261130/retention-equal-absorption.csv', encoding='utf-8-sig')
+    r = r.set_index(['scenario', 'absorbed'])
+    y = np.arange(len(SCENARIOS))[::-1].astype(float)
+    x0, wcol, gap = .6, .11, .012
+    for j, (k, lab, col) in enumerate(METRICS):
+        ax = fig.add_axes(low(x0 + j * (wcol + gap), .355, wcol, .225))
+        ax.axvline(1, color='#8C8C8C', lw=.5, zorder=1)
+        for yi, sc in zip(y, SCENARIOS):
+            a = r[k].get((sc, .1))
+            b = r[k].get((sc, .2))
+            if b is not None:
+                ax.plot([a, b], [yi, yi], color=col, lw=.6, alpha=.6, zorder=2)
+                ax.scatter(b, yi, s=13, color=col, lw=0, zorder=4)
+            ax.scatter(a, yi, s=12, facecolors='white', edgecolors=col, lw=.7, zorder=3)
+        ax.set_xlim(.55, 1.08)
+        ax.set_xticks([.6, .8, 1.0], ['0.6', '0.8', '1.0'])
+        ax.tick_params(labelsize=5.2)
+        ax.set_ylim(-.6, len(y) - .4)
+        ax.spines['left'].set_visible(False)
+        ax.set_title(lab, fontsize=5.8, color=col, fontweight='bold', pad=2)
+        guides(ax)
+        if j == 0:
+            scenario_axis(ax, SCENARIOS, y, outer=-.62, fontsize=5.2)
+            first = ax
+        else:
+            ax.set_yticks([])
+        if j == 1:
+            ax.set_xlabel('Retention at equal absorption', fontsize=6)
+    first.legend(handles=[Line2D([], [], marker='o', ls='none', markerfacecolor='white', markeredgecolor='#666666',
+                              markersize=3.2, label='0.1 × mean idle'),
+                       Line2D([], [], marker='o', ls='none', color='#666666', markersize=3.2, label='0.2 × mean idle')],
+              loc='lower left', bbox_to_anchor=(-.03, -.01), fontsize=4.8, handletextpad=.1, borderaxespad=.2,
+              frameon=True, framealpha=.9, edgecolor='none')
+    return r.reset_index()
 
 
 def main():
@@ -161,7 +202,7 @@ def main():
     ax_b.set_ylabel('Still net positive (%)', fontsize=6)
     guides(ax_b, 'y')
 
-    # 下：各用途四档的节省占不做协同时供能成本的比例（中位数；点色同上）
+    # 下：各用途四档的节省占不做柔性时供能成本的比例（中位数；点色同上）
     ax_p = fig.add_axes([.8, 131 / H, .13, 28 / H])
     groups = ['all'] + USES
     for i, u in enumerate(groups):
@@ -191,7 +232,7 @@ def main():
     # ---------------- c 争用与互补：每条线在 0/25/50/75% 打点，左上拥挤处另放局部放大
     cap = pd.read_csv(RESIDUAL / 'max-intensity.csv').set_index('scenario').max_intensity
     ret = p.groupby(['scenario', 'intensity_of_max']).retention.median().unstack()
-    ax_c = fig.add_axes(low(.085, .355, .38, .225))
+    ax_c = fig.add_axes(low(.085, .355, .34, .225))
     ZOOM = (0, .3, .77, 1.035)
     ax_z = ax_c.inset_axes([.45, .63, .36, .35])
     xx = np.linspace(0, .75, 50)
@@ -236,7 +277,7 @@ def main():
     ax_c.set_ylim(.3, 1.12)
     ax_c.tick_params(labelsize=5.4)
     ax_c.set_xlabel('Idle capacity occupied by inference (× mean idle)', fontsize=6)
-    ax_c.set_ylabel('Retention of coordination saving', fontsize=6)
+    ax_c.set_ylabel('Retention of flexibility saving', fontsize=6)
     guides(ax_c, 'both')
     ax_c.legend(handles=[Line2D([], [], marker=mk, ls='none', color='#777777', markersize=3.5, label=INNER[k])
                          for k, mk in MARKS.items()],
@@ -257,7 +298,7 @@ def main():
     dm = pd.DataFrame({'r_energy': g.r_energy.median(), 'r_value': g.r_value.median(),
                        'e25': g.r_energy.quantile(.25), 'e75': g.r_energy.quantile(.75),
                        'v25': g.r_value.quantile(.25), 'v75': g.r_value.quantile(.75)}).loc[SCENARIOS]
-    ax_d = fig.add_axes(low(.6, .355, .37, .225))
+    ax_d = fig.add_axes(low(.085, .065, .33, .2))
     XL, YL = (.85, 1.13), (.38, 1.08)
     X, Y = np.meshgrid(np.linspace(*XL, 200), np.linspace(*YL, 200))
     lv = [.4, .5, .6, .7, .8, .9, 1.0, 1.1]
@@ -280,10 +321,10 @@ def main():
     ax_d.tick_params(labelsize=5.4)
     ax_d.set_xlabel('Energy shifted, 75% of cap ÷ no inference', fontsize=6)
     ax_d.set_ylabel('Value per shifted MWh,\n75% of cap ÷ no inference', fontsize=6)
-    panel(fig, 'd', .53, .605 * K)
+    panel(fig, 'e', .012, .295 * K)
 
     # ---------------- e 保留率随风电占比的变化：五个用途的分档中位数线 + 四分位带，背景为算例分布（参照 NCC 2022 Rainfall gradients）
-    ax_e = fig.add_axes(low(.085, .065, .7, .2))
+    ax_e = fig.add_axes(low(.53, .065, .29, .2))
     edges = np.arange(0, 101, 5)
     mids = (edges[:-1] + edges[1:]) / 2
     ws = q75.wind_share * 100
@@ -296,7 +337,7 @@ def main():
     ax_h.spines['right'].set_visible(True)
     ax_h.spines['right'].set_color('#BDBDBD')
     ax_h.set_ylabel('Cases (%)', fontsize=5.6, color='#8C8C8C', labelpad=2)
-    ax_h.yaxis.set_label_coords(1.05, .17)
+    ax_h.yaxis.set_label_coords(1.1, .17)
     ax_e.set_zorder(ax_h.get_zorder() + 1)
     ax_e.patch.set_visible(False)
     rho = {sc: spearmanr(gq.wind_share, gq.retention)[0] for sc, gq in q75.groupby('scenario')}
@@ -317,16 +358,19 @@ def main():
         rows_e.append(st.reset_index(names='wind_share_mid_pct').assign(group=u))
     ends.sort(key=lambda e: -e[0])
     for i in range(1, len(ends)):
-        ends[i][0] = min(ends[i][0], ends[i - 1][0] - .065)
+        ends[i][0] = min(ends[i][0], ends[i - 1][0] - .075)
     for yv, xv, lab, col in ends:
-        ax_e.text(101.5, yv, lab, color=col, fontsize=5.4, fontweight='bold', va='center', ha='left', clip_on=False)
+        ax_e.text(101.5, yv, lab, color=col, fontsize=5.2, fontweight='bold', va='center', ha='left', clip_on=False)
     ax_e.set_xlim(0, 100)
     ax_e.set_ylim(.3, 1.05)
     ax_e.tick_params(labelsize=5.4)
     ax_e.set_xlabel('Wind share of optimal wind + PV (%)', fontsize=6)
-    ax_e.set_ylabel('Retention of coordination saving', fontsize=6)
+    ax_e.set_ylabel('Retention of flexibility saving', fontsize=6)
     guides(ax_e, 'y')
-    panel(fig, 'e', .012, .295 * K)
+    panel(fig, 'f', .46, .295 * K)
+
+    rows_n = equal_absorption(fig)
+    panel(fig, 'd', .44, .605 * K)
 
     export(fig, 'fig3')
 
@@ -335,9 +379,10 @@ def main():
     csv(stats.rename_axis('region').reset_index(), 'fig3a-regions')
     csv(pd.concat(rows_b), 'fig3b')
     csv(pd.concat(rows_c), 'fig3c')
-    csv(dm.reset_index(), 'fig3d')
+    csv(rows_n, 'fig3d')
+    csv(dm.reset_index(), 'fig3e')
     csv(pd.concat(rows_e + [pd.DataFrame({'scenario': list(rho), 'rho_wind_retention': list(rho.values())})]),
-        'fig3e')
+        'fig3f')
     return worst, stats, dm, rho
 
 
