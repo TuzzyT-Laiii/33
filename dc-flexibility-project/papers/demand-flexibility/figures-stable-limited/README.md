@@ -8,7 +8,8 @@
 
 | 图 | 面板 | 对应子论点 |
 | --- | --- | --- |
-| [图1](fig1.pdf) | 结果稿 v42 版：a 训练·GPU 主导柔性节省地图 + 纬度条；b 不可推迟/可推迟功率与峰值余量；c 节省分布（山脊图）；d 11 情境减排（P10–P90、四分位、中位数，右列占购电排放）；e 电网接入容量削减；f 节省 vs 市电占比（点色风电占比）；g 逐格减排 vs 电网碳强度（点色市电占比，附大洲中位数）；h 现状节省构成桑基图；i 现状柔性 vs 规划阶段减配节省（对数轴）；j 减配后减排与接入容量 ÷ 现状；k 成本基数 × 节省比例；l 为柔性加卡的情境比例随卡价下降 | 1.1 b；1.2 a、c、f、h；1.3 d、e、g；1.4 i、j、k、l |
+| [图1](fig1.pdf) | 结果稿 v44 精简版（7 个子图）：a 训练·GPU 主导柔性节省地图 + 纬度条；b 不可推迟/可推迟功率与峰值余量；c 节省分布（山脊图）；d 11 情境减排（右列占购电排放）+ 右侧并列电网接入容量削减；e 现状节省瀑布图 + 五类用途分项；f 现状柔性 vs 规划阶段减配节省（对数轴）；g 为柔性加卡的算例比例随卡价下降 | 1.1 b；1.2 a、c、e；1.3 d；1.4 f、g |
+| [图S2](figS2.pdf) | 图 1 移出的解释面板：a 训练机群节省 vs 市电占比（点色风电占比）；b 逐格减排 vs 电网碳强度（点色市电占比，附大洲中位数）；c 减配后减排与接入容量 ÷ 现状；d 成本基数 × 节省比例 | 1.2 a；1.3 b；1.4 c、d |
 | [图2](fig2.pdf) | a 环形分组柱：现有协同、减配上限、真实需求下卖推理、全卖四档（径向对数）；b 盈亏平衡售价区间条，标出市场价带与市场价 ÷ 减配盈亏平衡价；c 2025-06-02 至 06-15 逐时曲线（闲置 GPU vs 同均值外部需求，红区为需求超过闲置）；d 闲置 GPU 比例 × 每 MWh GPU 小时（等收益分区）；e 电价梯度：协同节省偏离的六边形密度与中位线 vs 全卖收入，右侧放大全卖 | 2.1 a、b、c；2.2 d；2.3 e |
 | [图3](fig3.pdf) | a 上限 75% 时每个网格 11 类机群中最低的协同节省（六边形格网，0–6 美元/MWh 每 0.5 一档离散色；海域内嵌直方图兼色标；下方为 14 个合并分区的箱线图，分区由联合国子区域合并，见 source-data/fig3a-regions.csv）；b 推理 0、25%、50%、75% 四档（灰阶由浅到深）：上为实施成本下仍有净收益的网格–机群算例比例（灰带为 2–3 美元/MWh，分别为 97–99%、90–94%），下为各用途节省占不做协同时供能成本比例的中位数（点图）；c 争用与互补（占用闲置 vs 保留率，每条线在 0/25/50/75% 打点、云计算线上标出强度，左上拥挤处另放局部放大）；d 保留率分解：转移电量比 × 每 MWh 价值比，背景为等保留率线，按用途直接标注、收窄横轴；e 五个用途保留率随风电占比的分档中位数线与四分位带（推理 75%，全部配置合并），线尾标 Spearman ρ 范围，背景灰柱为算例分布 | 3.1 a、b；3.2 c、d；3.3 e |
 | [图4](fig4.pdf) | a 双变量地图：电网碳因子 × 碳价 0→200 放大倍数（Equal Earth，3×3 分位）；b 云雨图：推理 75% 时五类用途在碳价 0/100/200 下的节省分布；c 2035 乐观路径协同节省倍数地图 + 经度统计条（三条路径）；d 六边形密度：顺序调度储能时长 vs 协同节省倍数 | 4.1 a；4.2 b；4.4 c、d；4.3 见正文（八城市） |
@@ -40,7 +41,7 @@
 git archive origin/codex/paper-results1-figures-20261107 dc-flexibility-project/papers/demand-flexibility/figures/map-assets | tar -x -C dc-flexibility-project/.codex-temp/figs-en --strip-components=4
 python dc-flexibility-project/analysis/prepare_stable_limited_figs.py --runs <第三节 runs-compact.parquet> --part1 <PR #60 part1-summary.csv>
 cd dc-flexibility-project/analysis
-python plot_stable_limited_fig1.py; python plot_stable_limited_fig2.py; python plot_stable_limited_fig3.py; python plot_stable_limited_fig4.py
+python plot_stable_limited_fig1.py; python plot_stable_limited_fig2.py; python plot_stable_limited_fig3.py; python plot_stable_limited_fig4.py; python plot_stable_limited_figS2.py
 python plot_supply_cost_decomposition.py   # 附录图 S1
 ```
 
