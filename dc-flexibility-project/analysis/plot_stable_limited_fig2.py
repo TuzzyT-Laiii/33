@@ -47,25 +47,20 @@ def FY(y):
 
 
 def energy_side(fig):
-    """f：能源侧在现有协同、减配、卖推理中的分量，以及各用法占总成本的比例（9 个 GPU 情境）。"""
+    """f：能源侧在现有协同、减配、卖推理中的分量（9 个 GPU 情境）。"""
     co = pd.read_csv(DECOMP / 'sec1-3-by-scenario.csv')
     co = co[co.intensity_of_max.eq(0)].set_index('scenario').loc[GPU_SCENARIOS]
     dn = pd.read_csv(DECOMP / 'sec2-downsizing-supply.csv').set_index('scenario').loc[GPU_SCENARIOS]
     se = pd.read_csv(DECOMP / 'sec2-selling-supply.csv').set_index(['tier', 'scenario'])
     real, full = se.loc['real_max'].loc[GPU_SCENARIOS], se.loc['ideal'].loc[GPU_SCENARIOS]
-    rows = [('Current coordination', pd.Series(100., index=GPU_SCENARIOS), 'Energy supply',
-             co.saving_share_of_total_cost_median_pct, co.saving_share_of_total_cost_median_pct),
-            ('Upper bound: downsizing', dn.supply_share_of_total_pct_median, 'Fewer servers',
-             dn.downsizing_share_of_total_cost_pct_median, dn.supply_saving_share_of_total_cost_pct_median),
-            ('Sell inference, real demand', real.extra_supply_share_of_revenue_pct_median, 'Revenue',
-             real.net_share_of_total_cost_pct_median, real.extra_supply_share_of_total_cost_pct_median),
-            ('Sell all idle GPU-hours', full.extra_supply_share_of_revenue_pct_median, 'Revenue',
-             full.net_share_of_total_cost_pct_median, full.extra_supply_share_of_total_cost_pct_median)]
+    rows = [('Current coordination', pd.Series(100., index=GPU_SCENARIOS), 'Energy supply'),
+            ('Upper bound: downsizing', dn.supply_share_of_total_pct_median, 'Fewer servers'),
+            ('Sell inference, real demand', real.extra_supply_share_of_revenue_pct_median, 'Revenue'),
+            ('Sell all idle GPU-hours', full.extra_supply_share_of_revenue_pct_median, 'Revenue')]
     y = np.arange(len(rows))[::-1].astype(float)
-    ax1 = fig.add_axes([.215, 12 / H, .25, (EXTRA - 24) / H])
-    ax2 = fig.add_axes([.68, 12 / H, .29, (EXTRA - 24) / H])
+    ax1 = fig.add_axes([.215, 12 / H, .45, (EXTRA - 24) / H])
     out = []
-    for yi, (name, share, rest, total, part) in zip(y, rows):
+    for yi, (name, share, rest) in zip(y, rows):
         sh = share.median()
         ax1.barh(yi, sh, height=.6, color=ENERGY, lw=0, zorder=3)
         ax1.barh(yi, 100 - sh, left=sh, height=.6, color='#DADADA', lw=0, zorder=2)
@@ -73,44 +68,20 @@ def energy_side(fig):
             ax1.text(sh + 1.5, yi, rest, ha='left', va='center', fontsize=5.6, color='#4A4A4A', zorder=4)
             lab = f'Energy side {share.min():.1f}–{share.max():.1f}%'
             if name.startswith('Sell'):
-                lab = f'Energy cost {share.min():.1f}–{share.max():.1f}%\nof revenue'
+                lab = f'Energy cost {share.min():.1f}–{share.max():.1f}% of revenue'
             ax1.text(101.5, yi, lab, ha='left', va='center', fontsize=6, fontweight='bold', color=ENERGY)
         else:
             ax1.text(50, yi, 'Energy side 100%', ha='center', va='center', fontsize=6, fontweight='bold', color='white',
                      zorder=4)
         for sc in GPU_SCENARIOS:
-            c = COLORS[use(sc)]
-            ax2.scatter(total[sc], yi + .14, s=16, color=c, edgecolors='white', lw=.4, zorder=4)
-            if not name.startswith('Current'):
-                ax2.scatter(part[sc], yi - .14, s=14, facecolor='white', edgecolors=c, lw=.8, zorder=4)
-        ax2.text(total.max() * 1.35, yi + .14, f'{total.min():.1f}–{total.max():.0f}%' if total.max() >= 5
-                 else f'{total.min():.2f}–{total.max():.2f}%', ha='left', va='center', fontsize=6, fontweight='bold',
-                 color=DARK)
-        for sc in GPU_SCENARIOS:
-            out.append({'strategy': name, 'scenario': sc, 'energy_side_share_pct': share[sc],
-                        'share_of_total_cost_pct': total[sc], 'energy_side_share_of_total_cost_pct': part[sc]})
-    ax2.axvspan(.03, 1.2, color='#E3EEF6', lw=0, zorder=0)
-    ax2.text(.035, len(rows) - .45, 'Energy side ≤ 1.2% of total cost', ha='left', va='bottom', fontsize=6,
-             fontweight='bold', color=ENERGY)
-    for ax in (ax1, ax2):
-        ax.set_ylim(-.6, len(rows) - .2)
-        ax.spines['left'].set_visible(False)
-        ax.tick_params(axis='y', length=0)
+            out.append({'strategy': name, 'scenario': sc, 'energy_side_share_pct': share[sc]})
+    ax1.set_ylim(-.6, len(rows) - .2)
+    ax1.spines['left'].set_visible(False)
+    ax1.tick_params(axis='y', length=0)
     ax1.set_yticks(y, [r[0] for r in rows], fontsize=6)
     ax1.set_xlim(0, 100)
     ax1.set_xticks([0, 25, 50, 75, 100])
     ax1.set_xlabel('Share of each value (%)', fontsize=6)
-    ax2.set_yticks([])
-    ax2.set_xscale('log')
-    ax2.set_xlim(.03, 300)
-    ax2.set_xticks([.1, 1, 10, 100], ['0.1', '1', '10', '100'])
-    ax2.xaxis.set_minor_locator(mpl.ticker.NullLocator())
-    ax2.set_xlabel('Share of fleet + supply cost (%)', fontsize=6)
-    guides(ax2)
-    ax2.legend(handles=[Line2D([], [], marker='o', ls='none', color='#666666', markersize=3.6, label='Whole value'),
-                        Line2D([], [], marker='o', ls='none', markerfacecolor='white', markeredgecolor='#666666',
-                               markersize=3.4, label='Energy-side part')],
-               loc='upper right', fontsize=5.4, handletextpad=.2, borderaxespad=.2)
     return pd.DataFrame(out)
 
 
