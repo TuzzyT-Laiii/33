@@ -1,11 +1,11 @@
-"""图1：算力中心存在可观的调节余量，但单靠电力调度收益有限（第一节）。
+"""图1（结果稿 v42）：现有运营模式下的需求侧柔性潜力，面板按 1.1–1.4 论据排列。
 
-a 训练机群（GPU-heavy）协同节省全球地图（USD/MWh，I=0，规划边界）+ 右侧纬度统计条；
-b 11 情境平均任务功率与峰值余量（堆叠条）；c 同一行的协同节省网格分布（山脊图）；
-d 5 个代表情境的成本嵌套方块：机群+供能总成本 ⊃ 供能成本 ⊃ 协同节省（面积按比例）；
-e 训练机群逐网格节省 vs 不做协同时的市电占比，点色为风电装机占比；
-h 能源侧节省从哪里来（桑基图，全部机群均值，不接推理、碳价 100）：上为现有协同，省下的各项供能成本 → 毛节省 → 净节省与多建风光；
-  下为减配上限，少买设备与供能侧少花的钱 → 上限。
+1.1 b 调节潜力（不可推迟 / 可推迟 / 峰值余量）。
+1.2 a 训练机群节省全球地图 + 纬度条；c 11 情境节省分布；f 节省与市电占比、风电占比；h 现状节省构成桑基图。
+1.3 d 11 情境减排；e 电网接入容量削减；g 减排与电网碳强度。
+1.4 i 现状柔性与规划阶段减配的节省（对数轴）；j 减配后的减排与接入容量相对现状；
+    k 两者的成本基数与节省比例；l 为柔性加卡的情境比例随卡价下降的变化。
+减排、接入容量与减配数据见 results/fig1-v42-20261130（analysis/prepare_fig1_v42.py 生成）。
 """
 import matplotlib as mpl
 import matplotlib.pyplot as plt
@@ -15,43 +15,39 @@ import numpy as np
 import pandas as pd
 from scipy.stats import gaussian_kde, spearmanr
 
-from stable_limited_figs_common import (COLORS, DARK, GROUP, INNER, LAND, NEUTRAL, REPRESENTATIVES, SCENARIOS, SECTION1,
-                                        SEQ, INPUT, baseline, colorbar, downsizing_usd_mwh, task_layers, csv, draw_map, export, guides, latitude_strip,
-                                        paired, panel, part1_summary, scenario_axis, setup, shade, use)
+from stable_limited_figs_common import (COLORS, DARK, GROUP, LAND, REPRESENTATIVES, SCENARIOS, SECTION1, SEQ,
+                                        baseline, colorbar, csv, draw_map, export, guides, latitude_strip, paired,
+                                        panel, scenario_axis, setup, shade, task_layers, use)
 
-
-def section1_shares():
-    """第一节原生窗口（PR #45 grid-summary，规划边界、经济最优）：节省占供能成本与占总成本。"""
-    g = pd.read_parquet(SECTION1 / 'grid-summary.parquet',
-                        columns=['grid_id', 'scenario', 'alpha', 'boundary', 'baseline_status', 'flex_status',
-                                 'baseline_cost_usd', 'flex_cost_usd', 'savings_pct'])
-    g = g[g.alpha.isna() & g.boundary.eq('planning') & g.baseline_status.eq('optimal') & g.flex_status.eq('optimal')]
-    assert g.groupby('scenario').size().eq(4842).all()
-    s = part1_summary()
-    year = 8760 / g.scenario.map(s.hours)
-    fleet = g.scenario.map(s.fleet_annual_musd) * 1e6
-    energy = g.baseline_cost_usd * year
-    saving = (g.baseline_cost_usd - g.flex_cost_usd) * year
-    return g.assign(share_supply_pct=g.savings_pct, share_total_pct=100 * saving / (fleet + energy),
-                    supply_of_total_pct=100 * energy / (fleet + energy))[
-        ['grid_id', 'scenario', 'share_supply_pct', 'share_total_pct', 'supply_of_total_pct']]
-
-
-EXTRA = 102           # 为底部两个桑基图（现有协同、减配上限）加高的 mm
-H = 215 + EXTRA
+W, H = 180, 344          # 画布 mm
+V42 = SECTION1.parent / 'fig1-v42-20261130'
 DECOMP = SECTION1.parent / 'supply-cost-decomposition-20261119'
 FLOW = [('grid_energy', 'Grid energy', '#1B3F70'), ('grid_capacity', 'Grid connection capacity', '#46A6B5'),
         ('carbon', 'Carbon cost', '#7FC3AE'), ('storage', 'Storage', '#C9A646')]
 RE_COLOR = '#C0623F'
+EM_COLOR = '#17646C'
+CAP_COLOR = '#C0623F'
 
 
-def R(x, y, w, h):
-    """原 215 mm 画布上的位置换算到加高后的画布（原内容整体上移，底部留给桑基图）。"""
-    return [x, (y * 215 + EXTRA) / H, w, h * 215 / H]
+def box(fig, x, top, w, h, **kw):
+    """按 mm 指定位置（左、上、宽、高）添加坐标轴。"""
+    return fig.add_axes([x / W, 1 - (top + h) / H, w / W, h / H], **kw)
 
 
-def FY(y):
-    return (y * 215 + EXTRA) / H
+def fy(top):
+    return 1 - top / H
+
+
+def light(s, k=.55):
+    return tuple(np.array(mpl.colors.to_rgb(shade(s))) * (1 - k) + k)
+
+
+def rows_axis(ax, y, xlabel=None):
+    ax.set_ylim(-.6, len(y) - .4)
+    ax.set_yticks([])
+    ax.spines['left'].set_visible(False)
+    if xlabel:
+        ax.set_xlabel(xlabel)
 
 
 def band(ax, x0, x1, a0, b0, a1, b1, color, alpha=.55):
@@ -62,10 +58,8 @@ def band(ax, x0, x1, a0, b0, a1, b1, color, alpha=.55):
 
 
 def sankey(ax):
-    """省下的各项供能成本（左）→ 毛节省（中）→ 净节省与多建风光的花销（右），单位 USD/MWh（均值可加）。"""
+    """省下的各项供能成本（左）→ 毛节省（中）→ 净节省与多建风光的花销（右），单位 USD/MWh（全部机群逐格均值）。"""
     a = pd.read_csv(DECOMP / 'sec1-3-all.csv').set_index('intensity_of_max').loc[0]
-    sc = pd.read_csv(DECOMP / 'sec1-3-by-scenario.csv')
-    sc = sc[sc.intensity_of_max.eq(0)]
     v = {k: a[f'{k}_saving_mean_usd_mwh'] for k, _, _ in FLOW}
     pct = {k: a[f'{k}_share_of_net_pct'] for k, _, _ in FLOW}
     re, net = -a.renewables_saving_mean_usd_mwh, a.saving_mean_usd_mwh
@@ -75,7 +69,7 @@ def sankey(ax):
              'grid_capacity': f'Grid capacity {med("seq_grid_cap_over_peak") * 100:.0f}% → {med("joint_grid_cap_over_peak") * 100:.0f}% of peak load',
              'carbon': 'Follows the smaller grid purchase',
              'storage': f'Storage {med("seq_storage_h"):.2f} → {med("joint_storage_h"):.2f} h of load'}
-    gap, w = .75, .035
+    gap, w = .75, .03
     xl, xm, xr = 0., .5, 1.
     top = gross + gap * (len(FLOW) - 1)
     m_top = top - (top - gross) / 2
@@ -85,94 +79,47 @@ def sankey(ax):
         ax.add_patch(Rectangle((xl - w, y_left - h), w, h, color=col, lw=0, zorder=3))
         band(ax, xl, xm - w / 2, y_left - h, y_left, y_mid - h, y_mid, col)
         ax.text(xl - w - .015, y_left - h / 2 + .18, f'{name}  {h:.1f}  ({pct[k]:.0f}%)', ha='right', va='bottom',
-                fontsize=6.6, fontweight='bold', color=col)
-        ax.text(xl - w - .015, y_left - h / 2 + .1, notes[k], ha='right', va='top', fontsize=5.8, color=col)
+                fontsize=6.4, fontweight='bold', color=col)
+        ax.text(xl - w - .015, y_left - h / 2 + .1, notes[k], ha='right', va='top', fontsize=5.6, color=col)
         y_left -= h + gap
         y_mid -= h
     ax.add_patch(Rectangle((xm - w / 2, m_top - gross), w, gross, color='#5A5A5A', lw=0, zorder=3))
-    ax.text(xm, m_top + .35, f'Gross saving {gross:.1f}', ha='center', va='bottom', fontsize=6.6, fontweight='bold',
+    ax.text(xm, m_top + .35, f'Gross saving {gross:.1f}', ha='center', va='bottom', fontsize=6.4, fontweight='bold',
             color='#3A3A3A')
-    r_top = m_top
-    ax.add_patch(Rectangle((xr, r_top - net), w, net, color=DARK, lw=0, zorder=3))
-    band(ax, xm + w / 2, xr, m_top - net, m_top, r_top - net, r_top, '#4A4A4A', alpha=.45)
-    re_top = r_top - net - 1.4
+    ax.add_patch(Rectangle((xr, m_top - net), w, net, color=DARK, lw=0, zorder=3))
+    band(ax, xm + w / 2, xr, m_top - net, m_top, m_top - net, m_top, '#4A4A4A', alpha=.45)
+    re_top = m_top - net - 1.4
     ax.add_patch(Rectangle((xr, re_top - re), w, re, color=RE_COLOR, lw=0, zorder=3))
     band(ax, xm + w / 2, xr, m_top - gross, m_top - net, re_top - re, re_top, RE_COLOR, alpha=.6)
-    lo, hi = sc.saving_share_of_total_cost_median_pct.min(), sc.saving_share_of_total_cost_median_pct.max()
-    ax.text(xr + w + .015, r_top - net / 2 + .2, f'Net saving {net:.1f} USD/MWh', ha='left', va='bottom',
-            fontsize=7.2, fontweight='bold', color=DARK)
-    ax.text(xr + w + .015, r_top - net / 2 + .05,
-            f'= {net / a.supply_cost_mean_usd_mwh * 100:.1f}% of supply cost ({a.supply_cost_mean_usd_mwh:.0f} USD/MWh)\n'
-            f'= {lo:.2f}–{hi:.2f}% of fleet + supply cost', ha='left', va='top', fontsize=6, fontweight='bold',
-            color='#9C3F22')
+    ax.text(xr + w + .015, m_top - net / 2 + .2, f'Net saving {net:.1f} USD/MWh', ha='left', va='bottom',
+            fontsize=7, fontweight='bold', color=DARK)
+    ax.text(xr + w + .015, m_top - net / 2 + .05,
+            f'= {net / a.supply_cost_mean_usd_mwh * 100:.1f}% of supply cost ({a.supply_cost_mean_usd_mwh:.0f} USD/MWh)',
+            ha='left', va='top', fontsize=6, color=DARK)
     ax.text(xr + w + .015, re_top - re / 2, f'Extra wind and solar  −{re:.1f}  ({-a.renewables_share_of_net_pct:.0f}%)\n'
             f'Solar {med("seq_pv_per_mw"):.1f} → {med("joint_pv_per_mw"):.1f} MW per MW load', ha='left', va='center',
-            fontsize=6.2, fontweight='bold', color=RE_COLOR)
+            fontsize=6, fontweight='bold', color=RE_COLOR)
     ax.set_xlim(-.62, 1.62)
-    ax.set_ylim(-.3, top + 1.3)
+    ax.set_ylim(-.3, top + 1.0)
     ax.axis('off')
     rows = [{'node': k, 'usd_mwh': v[k], 'share_of_net_pct': pct[k]} for k, _, _ in FLOW]
     rows += [{'node': 'gross', 'usd_mwh': gross}, {'node': 'renewables', 'usd_mwh': -re,
              'share_of_net_pct': a.renewables_share_of_net_pct}, {'node': 'net', 'usd_mwh': net, 'share_of_net_pct': 100}]
-    ax.text(-.62, top + 1.2, 'Current coordination', ha='left', va='top', fontsize=7, fontweight='bold', color=DARK)
-    return pd.DataFrame(rows).assign(sankey='current'), net
+    return pd.DataFrame(rows)
 
 
-def sankey_upper(ax, current):
-    """减配上限：少买设备 + 供能侧少花的钱 → 上限（全部机群逐格均值，USD/MWh；供能侧取可行调度，放松解为上界）。"""
-    cap = pd.read_parquet(SECTION1.parent / 'pending-results-20261116/global-capacity.parquet')
-    fleet = part1_summary().fleet_annual_musd * 1e6
-    E = cap.E0_mwh_year
-    supply0 = cap.baseline_energy_usd_year
-    c = pd.DataFrame({'scenario': cap.scenario,
-                      'equip': cap.equipment_saving_feasible_usd_year / E,
-                      'sup': (supply0 - cap.feasible_energy_usd_year) / E,
-                      'sup_hi': (supply0 - cap.relaxed_energy_usd_year) / E,
-                      'supply0': supply0 / E,
-                      'avoided': (1 - cap.servers_C_feasible / cap.servers_A) * 100})
-    c['sup_pct'] = c.sup / c.supply0 * 100
-    c['sup_hi_pct'] = c.sup_hi / c.supply0 * 100
-    tot = cap.scenario.map(fleet) + supply0
-    c['tot_pct'] = (cap.equipment_saving_feasible_usd_year + supply0 - cap.feasible_energy_usd_year) / tot * 100
-    c['sup_tot_pct'] = (supply0 - cap.feasible_energy_usd_year) / tot * 100
-    m, md = c.mean(numeric_only=True), c.groupby('scenario').median(numeric_only=True)
-    rng = lambda k, f='.0f': f'{md[k].min():{f}}–{md[k].max():{f}}'
-    equip, sup = m.equip, m.sup
-    net = equip + sup
-    gap, w = net * .1, .035
-    top = net + gap
-    ax.add_patch(Rectangle((-w, top - equip), w, equip, color='#8C8C8C', lw=0, zorder=3))
-    band(ax, 0, 1, top - equip, top, net - equip, net, '#8C8C8C', alpha=.45)
-    ax.add_patch(Rectangle((-w, top - equip - gap - sup), w, sup, color='#1B3F70', lw=0, zorder=3))
-    band(ax, 0, 1, top - equip - gap - sup, top - equip - gap, 0, sup, '#1B3F70', alpha=.75)
-    ax.add_patch(Rectangle((1, 0), w, net, color='#5A5A5A', lw=0, zorder=3))
-    ax.text(-w - .015, top - equip / 2 + net * .01, f'Fewer servers  {equip:.0f}  ({equip / net * 100:.0f}%)',
-            ha='right', va='bottom', fontsize=6.6, fontweight='bold', color='#5A5A5A')
-    ax.text(-w - .015, top - equip / 2 - net * .005, f'{rng("avoided")}% of servers avoided', ha='right', va='top',
-            fontsize=5.8, color='#5A5A5A')
-    ys = top - equip - gap - sup / 2
-    ax.text(-w - .015, ys + net * .012, f'Supply side  {sup:.1f}  ({sup / net * 100:.1f}%)', ha='right', va='bottom',
-            fontsize=6.6, fontweight='bold', color='#1B3F70')
-    ax.text(-w - .015, ys - net * .004,
-            f'= {rng("sup_pct", ".1f")}% of supply cost (relaxed bound {rng("sup_hi_pct")}%)\n'
-            f'Current coordination alone: {current:.1f}',
-            ha='right', va='top', fontsize=5.8, color='#1B3F70')
-    ax.text(1 + w + .015, net / 2 + net * .02, f'Upper bound {net:.0f} USD/MWh',
-            ha='left', va='bottom', fontsize=7.2, fontweight='bold', color=DARK)
-    ax.text(1 + w + .015, net / 2 + net * .005,
-            f'= ×{net / current:.0f} current coordination\n'
-            f'= {rng("tot_pct", ".1f")}% of fleet + supply cost\n'
-            f'Supply side alone {rng("sup_tot_pct", ".2f")}% of total cost',
-            ha='left', va='top', fontsize=6, fontweight='bold', color='#9C3F22')
-    ax.set_xlim(-.62, 1.62)
-    ax.set_ylim(-net * .1, top + net * .09)
-    ax.axis('off')
-    ax.text(-.62, top + net * .085, 'Upper bound: downsizing to the minimum fleet', ha='left', va='top', fontsize=7,
-            fontweight='bold', color=DARK)
-    return pd.DataFrame([{'sankey': 'upper', 'node': 'fewer_servers', 'usd_mwh': equip},
-                         {'sankey': 'upper', 'node': 'supply_side', 'usd_mwh': sup},
-                         {'sankey': 'upper', 'node': 'supply_side_relaxed', 'usd_mwh': m.sup_hi},
-                         {'sankey': 'upper', 'node': 'upper_bound', 'usd_mwh': net}])
+def downsizing():
+    """规划阶段“允许增减卡 + 联合调度”（I=0）：逐格总节省、供能侧节省、设备节省与每 MWh 机群设备成本（facts_v38 口径）。"""
+    u = pd.read_parquet(V42 / 'upper-i0-paired.parquet').set_index(['grid_id', 'scenario'])
+    cap = pd.read_parquet(SECTION1.parent / 'pending-results-20261116/global-capacity.parquet') \
+        .set_index(['grid_id', 'scenario']).reindex(u.index)
+    unit = cap.equipment_saving_feasible_usd_year / (cap.servers_A - cap.servers_C_feasible)
+    u['base_eq'] = unit * cap.servers_A / cap.E0_mwh_year
+    u['equip'] = u.V_total - u.V_supply
+    u['eq_pct'] = 100 * u.equip / u.base_eq
+    u['r_em'] = u.dEm / u.dEm_now
+    u['r_cap'] = u.dCap / u.dCap_now
+    return u.reset_index()
 
 
 def main():
@@ -180,32 +127,32 @@ def main():
     p = paired()
     p0 = p[p.intensity_of_max.eq(0)].merge(baseline()[['grid_id', 'scenario', 'grid_mwh0']], on=['grid_id', 'scenario'])
     p0['grid_share'] = 100 * p0.grid_mwh0 / p0.facility_mwh0
-    shares = section1_shares()
-    head = part1_summary().loc[SCENARIOS]
+    env = pd.read_parquet(V42 / 'sec1-env-i0.parquet')
+    env['dEm_kg'] = env.dEm * 1000
+    up = downsizing()
+    y = np.arange(len(SCENARIOS))[::-1].astype(float)
+    fig = plt.figure(figsize=(W / 25.4, H / 25.4))
 
-    fig = plt.figure(figsize=(180 / 25.4, H / 25.4))
+    # ================= a 地图 + 纬度条（1.2）
     norm = mpl.colors.Normalize(0, 30)
-
-    # ---------------- a 地图 + 右侧纬度条
     dtrn = p0[p0.scenario.eq('D-TRN')].set_index('grid_id')
-    ax_map, _ = draw_map(fig, R(.03, .695, .74, .285), dtrn.saving_usd_mwh, SEQ, norm, lon_labels=False)
+    ax_map, _ = draw_map(fig, [5 / W, fy(66), 133 / W, 62 / H], dtrn.saving_usd_mwh, SEQ, norm, lon_labels=False)
     frames = [(GROUP[use(s)], COLORS[use(s)], p0.loc[p0.scenario.eq(s), ['lat', 'saving_usd_mwh']]
                .rename(columns={'saving_usd_mwh': 'value'}), s == 'D-TRN') for s in REPRESENTATIVES]
-    ax_lat, lat_rows = latitude_strip(fig, ax_map, .08, frames, 'USD/MWh', xlim=(0, 30))
+    ax_lat, lat_rows = latitude_strip(fig, ax_map, 14 / W, frames, 'USD/MWh', xlim=(0, 30))
     ax_lat.set_xticks([0, 10, 20, 30])
     handles = [Line2D([], [], color=COLORS[use(s)], lw=1.1, label=GROUP[use(s)] + ('' if s[0] == 'A' else '\n(GPU-heavy)'))
                for s in REPRESENTATIVES] + [Patch(facecolor=LAND, label='No eligible\ngrid cell')]
-    fig.legend(handles=handles, loc='upper left', bbox_to_anchor=(.885, FY(.975)), fontsize=5.4, handlelength=1.2,
+    fig.legend(handles=handles, loc='upper left', bbox_to_anchor=(159 / W, fy(5)), fontsize=5.4, handlelength=1.2,
                labelspacing=.5, borderaxespad=0)
-    colorbar(fig, R(.2, .69, .38, .008), SEQ, norm, [0, 5, 10, 15, 20, 25, 30],
-             'Coordination saving, LLM training · GPU-heavy (USD per MWh of electricity)', extend='max')
-    panel(fig, 'a', .012, FY(.99))
+    colorbar(fig, [36 / W, fy(70), 68 / W, 1.4 / H], SEQ, norm, [0, 5, 10, 15, 20, 25, 30],
+             'Flexibility saving, LLM training · GPU-heavy (USD per MWh of electricity)', extend='max')
+    panel(fig, 'a', .008, fy(2))
 
-    # ---------------- b 堆叠条 + c 山脊图（共用行）
-    y = np.arange(len(SCENARIOS))[::-1].astype(float)
-    ax_b = fig.add_axes(R(.21, .395, .2, .235))
+    # ================= 第二行：b 调节潜力 | c 节省分布 | d 减排 | e 接入容量（共用 11 行情境）
+    T2, H2 = 86, 46
+    ax_b = box(fig, 38, T2, 32, H2)
     potential = []
-    ax_c = fig.add_axes(R(.46, .395, .26, .235))
     for yi, s in zip(y, SCENARIOS):
         rigid, defer, k = task_layers(s)
         r_pct, d_pct = rigid.mean() / k * 100, defer.mean() / k * 100
@@ -213,22 +160,23 @@ def main():
         ax_b.barh(yi, r_pct, height=.66, color=tuple(np.array(mpl.colors.to_rgb(shade(s))) * .7), lw=0)
         ax_b.barh(yi, d_pct, left=r_pct, height=.66, color=shade(s), lw=0)
         ax_b.barh(yi, 100 - u, left=u, height=.66, color='#F1F1F1', edgecolor='#B5B5B5', lw=.35)
-        ax_b.text(r_pct + d_pct / 2, yi, f'{d_pct:.0f}', ha='center', va='center', fontsize=5.4, color='white')
-        ax_b.text((100 + u) / 2, yi, f'{100 - u:.0f}', ha='center', va='center', fontsize=5.4)
+        ax_b.text(r_pct + d_pct / 2, yi, f'{d_pct:.0f}', ha='center', va='center', fontsize=5.2, color='white')
+        ax_b.text((100 + u) / 2, yi, f'{100 - u:.0f}', ha='center', va='center', fontsize=5.2)
         potential.append({'scenario': s, 'non_deferrable_pct_K': r_pct, 'deferrable_pct_K': d_pct,
                           'headroom_pct_K': 100 - u})
     ax_b.set_xlim(0, 100)
-    ax_b.set_xticks([0, 25, 50, 75, 100])
-    ax_b.set_ylim(-.6, len(y) + .5)
+    ax_b.set_xticks([0, 50, 100])
+    ax_b.set_ylim(-.6, len(y) - .4)
     ax_b.spines['left'].set_visible(False)
-    scenario_axis(ax_b, SCENARIOS, y, outer=-.36)
+    scenario_axis(ax_b, SCENARIOS, y, outer=-.4)
     ax_b.set_xlabel('Share of task-power peak (%)')
     ax_b.legend(handles=[Patch(facecolor='#5A5A5A', label='Non-deferrable'),
                          Patch(facecolor='#8C8C8C', label='Deferrable'),
                          Patch(facecolor='#F1F1F1', edgecolor='#B5B5B5', label='Headroom')],
-                loc='upper center', bbox_to_anchor=(.42, -.16), ncol=3, handlelength=.9, columnspacing=.6, fontsize=5.4)
-    panel(fig, 'b', .012, FY(.655))
+                loc='upper center', bbox_to_anchor=(.3, -.2), ncol=3, handlelength=.9, columnspacing=.6, fontsize=5.2)
+    panel(fig, 'b', .008, fy(T2 - 4))
 
+    ax_c = box(fig, 76, T2, 30, H2)
     xs = np.linspace(0, 32, 400)
     ridge = []
     for yi, s in zip(y, SCENARIOS):
@@ -245,143 +193,229 @@ def main():
     ax_c.set_ylim(-.6, len(y) + .5)
     ax_c.set_yticks([])
     ax_c.spines['left'].set_visible(False)
-    ax_c.set_xlabel('Coordination saving (USD/MWh)')
+    ax_c.set_xlabel('Flexibility saving (USD/MWh)')
     guides(ax_c)
-    panel(fig, 'c', .44, FY(.655))
+    panel(fig, 'c', 72 / W, fy(T2 - 4))
 
-    # ---------------- f 现有协同 vs 减配上限（与 b、c 共用行）
-    up = downsizing_usd_mwh().loc[SCENARIOS]
-    now = p0.groupby('scenario').saving_usd_mwh.median().loc[SCENARIOS]
-    ax_f = fig.add_axes(R(.765, .395, .19, .235))
+    # d 减排：P10–P90 细线、四分位粗线、中位数点，右侧为占购电排放比例
+    ax_d = box(fig, 112, T2, 30, H2)
+    em_rows = []
     for yi, s in zip(y, SCENARIOS):
-        ax_f.barh(yi, up[s], height=.66, color=tuple(np.array(mpl.colors.to_rgb(shade(s))) * .45 + .55), lw=0)
-        ax_f.barh(yi, now[s], height=.66, color=DARK, lw=0)
-        ax_f.text(up[s] + 12, yi, f'×{up[s] / now[s]:.0f}', va='center', fontsize=5.4, color=COLORS[use(s)])
-    ax_f.set_xlim(0, 720)
-    ax_f.set_xticks([0, 200, 400, 600])
-    ax_f.set_ylim(-.6, len(y) + .5)
-    ax_f.set_yticks([])
-    ax_f.spines['left'].set_visible(False)
-    ax_f.set_xlabel('USD/MWh')
-    guides(ax_f)
-    ax_f.legend(handles=[Patch(facecolor=DARK, label='Current coordination'),
-                         Patch(facecolor='#C8C8C8', label='Upper bound: downsizing')],
-                loc='upper center', bbox_to_anchor=(.45, -.16), ncol=1, handlelength=.9, fontsize=5.4)
-    panel(fig, 'd', .74, FY(.655))
+        e = env.loc[env.scenario.eq(s)]
+        q = e.dEm_kg.quantile([.1, .25, .5, .75, .9])
+        ax_d.plot([q[.1], q[.9]], [yi, yi], color=light(s, .35), lw=.7, solid_capstyle='butt')
+        ax_d.plot([q[.25], q[.75]], [yi, yi], color=shade(s), lw=3.2, solid_capstyle='butt')
+        ax_d.scatter(q[.5], yi, s=9, color='white', edgecolors=DARK, lw=.6, zorder=3)
+        pc = e.dEm_pct.median()
+        ax_d.text(78, yi, f'{pc:.0f}%', va='center', ha='right', fontsize=5.2, color=EM_COLOR)
+        em_rows.append({'scenario': s, 'p10': q[.1], 'p25': q[.25], 'median': q[.5], 'p75': q[.75], 'p90': q[.9],
+                        'median_pct_of_purchase_emissions': pc})
+    ax_d.text(78, len(y) - .5, 'Share of\npurchase', ha='right', va='bottom', fontsize=4.8, color=EM_COLOR)
+    ax_d.set_xlim(0, 80)
+    ax_d.set_xticks([0, 20, 40, 60])
+    rows_axis(ax_d, y, 'Emission reduction\n(kg CO$_2$ per MWh)')
+    guides(ax_d)
+    panel(fig, 'd', 108 / W, fy(T2 - 4))
 
-    # ---------------- d 嵌套方块
-    med = shares.groupby('scenario')[['share_supply_pct', 'share_total_pct', 'supply_of_total_pct']].median()
-    ax_d = fig.add_axes(R(.015, .195, .53, .105))
-    ax_d.set_anchor('N')
-    ax_d.set_xlim(0, 4 * 1.15 + 1)
-    ax_d.set_ylim(-.3, 1.32)
-    ax_d.set_aspect('equal')
-    ax_d.axis('off')
-    rows = []
-    for k, s in enumerate(REPRESENTATIVES):
-        x0 = k * 1.15
-        sup = med.loc[s, 'supply_of_total_pct'] / 100
-        sav = med.loc[s, 'share_total_pct'] / 100
-        ax_d.add_patch(Rectangle((x0, 0), 1, 1, facecolor='#E6E6E6', edgecolor='white', lw=.5))
-        ax_d.add_patch(Rectangle((x0, 0), np.sqrt(sup), np.sqrt(sup), facecolor=shade(s), edgecolor='white', lw=.5))
-        ax_d.add_patch(Rectangle((x0, 0), np.sqrt(sav), np.sqrt(sav), facecolor=DARK, edgecolor='none'))
-        first = k == 0
-        if first:
-            ax_d.text(x0 + .97, .95, 'Fleet + energy\n= 100%', ha='right', va='top', fontsize=5, color='#777777')
-        ax_d.text(x0 + .02, np.sqrt(sup) + .03, ('Energy ' if first else '') + f'{sup * 100:.1f}%', ha='left',
-                  va='bottom', fontsize=5.4, color=shade(s))
-        ax_d.text(x0, -.04, ('Saving ' if first else '') + f'{sav * 100:.2f}%', ha='left', va='top', fontsize=5.7,
-                  fontweight='bold', color=DARK)
-        ax_d.text(x0 + .5, 1.04, GROUP[use(s)] + ('' if s[0] == 'A' else '\n(GPU-heavy)'), ha='center',
-                  va='bottom', fontsize=5.6, color=COLORS[use(s)], fontweight='bold')
-        rows.append({'scenario': s, 'supply_of_total_pct': sup * 100, 'saving_of_total_pct': sav * 100,
-                     'saving_of_supply_pct': med.loc[s, 'share_supply_pct']})
-    panel(fig, 'e', .012, FY(.3))
+    # e 接入容量削减：中位数横条 + 四分位须
+    ax_e = box(fig, 148, T2, 26, H2)
+    cap_rows = []
+    for yi, s in zip(y, SCENARIOS):
+        e = env.loc[env.scenario.eq(s), 'dCap_pct']
+        q = e.quantile([.25, .5, .75])
+        ax_e.barh(yi, q[.5], height=.62, color=light(s, .25), lw=0)
+        ax_e.plot([q[.25], q[.75]], [yi, yi], color=DARK, lw=.6)
+        ax_e.text(q[.75] + 1.5, yi, f'{q[.5]:.0f}', va='center', fontsize=5.2, color=DARK)
+        cap_rows.append({'scenario': s, 'p25': q[.25], 'median': q[.5], 'p75': q[.75]})
+    ax_e.set_xlim(0, 52)
+    ax_e.set_xticks([0, 20, 40])
+    rows_axis(ax_e, y, 'Grid connection\ncapacity avoided (%)')
+    guides(ax_e)
+    panel(fig, 'e', 144 / W, fy(T2 - 4))
 
-    # ---------------- e 散点：节省 vs 市电占比，点色为风电占比
+    # ================= 第三行：f 节省 vs 市电占比（1.2）| g 减排 vs 电网碳强度（1.3）
+    T3, H3 = 152, 36
     d = p0[p0.scenario.eq('D-TRN')]
-    ax_e = fig.add_axes(R(.64, .07, .25, .2))
+    ax_f = box(fig, 14, T3, 56, H3)
     wnorm = mpl.colors.Normalize(0, 100)
     order = np.argsort(d.wind_share.to_numpy())
-    ax_e.scatter(d.grid_share.to_numpy()[order], d.saving_usd_mwh.to_numpy()[order], s=1.6, lw=0,
+    ax_f.scatter(d.grid_share.to_numpy()[order], d.saving_usd_mwh.to_numpy()[order], s=1.4, lw=0,
                  c=d.wind_share.to_numpy()[order] * 100, cmap=SEQ, norm=wnorm, rasterized=True)
     bins = np.arange(0, 101, 5)
     b = d.groupby(pd.cut(d.grid_share, bins), observed=True).saving_usd_mwh.agg(['median', 'size'])
     b = b[b['size'] >= 60]
-    ax_e.plot([i.mid for i in b.index], b['median'], color=DARK, lw=1.1)
-    ax_e.set_xlim(0, 100)
-    ax_e.set_ylim(0, 36)
-    ax_e.set_xlabel('Grid electricity share without coordination (%)')
-    ax_e.set_ylabel('Saving (USD/MWh)')
+    ax_f.plot([i.mid for i in b.index], b['median'], color=DARK, lw=1.1)
+    ax_f.set_xlim(0, 100)
+    ax_f.set_ylim(0, 36)
+    ax_f.set_xlabel('Grid electricity share without flexibility (%)')
+    ax_f.set_ylabel('Saving, LLM training (USD/MWh)')
     rho_g = spearmanr(d.grid_share, d.saving_usd_mwh)[0]
     rho_w = spearmanr(d.wind_share, d.saving_usd_mwh)[0]
-    ax_e.text(.97, .95, f'ρ = {rho_g:.2f}', transform=ax_e.transAxes, ha='right', va='top', fontsize=6)
-    guides(ax_e, 'both')
-    cax = fig.add_axes(R(.9, .07, .007, .2))
+    ax_f.text(.97, .95, f'ρ = {rho_g:.2f}', transform=ax_f.transAxes, ha='right', va='top', fontsize=6)
+    guides(ax_f, 'both')
+    cax = box(fig, 72, T3, 1.3, H3)
     cb = fig.colorbar(mpl.cm.ScalarMappable(norm=wnorm, cmap=SEQ), cax=cax)
     cb.outline.set_linewidth(.3)
     cax.tick_params(labelsize=5, length=1.5, width=.4, pad=1)
-    cb.set_label('Wind share of optimal wind + PV (%)', fontsize=5.5, labelpad=2)
-    panel(fig, 'f', .57, FY(.3))
+    cb.set_label('Wind share of optimal wind + PV (%)', fontsize=5.3, labelpad=2)
+    panel(fig, 'f', .008, fy(T3 - 4))
 
-    # ---------------- g 上下限从何而来：节省比例 × 成本基数（背景为等节省额线）
-    # 每条曲线从现有协同（只作用于供能成本）走到减配上限，每点多少买 2.5% 的服务器；被优化的成本基数随减配程度
-    # 从供能成本线性扩大到“供能 + 机群设备成本”，横坐标 = 总节省 ÷ 成本基数，因此点所在等值线即该点的总节省额。
-    b1 = baseline()
-    annual_mwh = (b1.facility_mwh0 * 8760 / b1.hours0).groupby(b1.scenario).median()
-    energy_base = (b1.supply_cost0_usd / b1.facility_mwh0).groupby(b1.scenario).median()
-    p0b = p[p.intensity_of_max.eq(0)]
-    energy_share = (p0b.V_usd / p0b.seq_cost_usd * 100).groupby(p0b.scenario).median()
-    dn = pd.read_csv(INPUT / 'downsizing-part2-main.csv', encoding='utf-8-sig')
-    dn = dn[dn.target.eq('economic')].set_index('scenario')
-    fleet_base = dn.annual_fleet_equipment_cost_usd / annual_mwh
-    fleet_share = dn.equipment_annual_saving_usd / dn.annual_fleet_equipment_cost_usd * 100
-    ax_g = fig.add_axes(R(.085, .045, .33, .125))
+    g = env.groupby('grid_id').agg(dEm=('dEm_kg', 'median'), ef=('carbon_t_mwh', 'first'),
+                                   gs=('grid_share_seq', 'median'), cont=('continent', 'first'))
+    g['ef'] *= 1000
+    ax_g = box(fig, 108, T3, 56, H3)
+    gnorm = mpl.colors.Normalize(0, 100)
+    order = np.argsort(g.gs.to_numpy())
+    ax_g.scatter(g.ef.to_numpy()[order], g.dEm.to_numpy()[order], s=1.4, lw=0, c=g.gs.to_numpy()[order],
+                 cmap=SEQ, norm=gnorm, rasterized=True)
+    eb = np.arange(0, 1001, 50)
+    gb = g.groupby(pd.cut(g.ef, eb), observed=True).dEm.agg(['median', 'size'])
+    gb = gb[gb['size'] >= 40]
+    ax_g.plot([i.mid for i in gb.index], gb['median'], color=DARK, lw=1.1)
+    rho_e = spearmanr(g.ef, g.dEm)[0]
+    ax_g.text(.03, .95, f'ρ = {rho_e:.2f}', transform=ax_g.transAxes, ha='left', va='top', fontsize=6)
+    cont = g.groupby('cont').dEm.median().sort_values(ascending=False)
+    ax_g.text(.03, .74, '\n'.join(f'{c} {v:.0f}' for c, v in cont.items()), transform=ax_g.transAxes, ha='left',
+              va='top', fontsize=4.8, color='#555555', linespacing=1.25)
+    ax_g.text(.03, .78, 'Median by continent', transform=ax_g.transAxes, ha='left', va='bottom', fontsize=4.8,
+              color='#555555', fontweight='bold')
+    ax_g.set_xlim(0, 950)
+    ax_g.set_ylim(0, 110)
+    ax_g.set_xlabel('Grid carbon intensity (kg CO$_2$ per MWh)')
+    ax_g.set_ylabel('Emission reduction, all fleets\n(kg CO$_2$ per MWh)')
+    guides(ax_g, 'both')
+    cax = box(fig, 166, T3, 1.3, H3)
+    cb = fig.colorbar(mpl.cm.ScalarMappable(norm=gnorm, cmap=SEQ), cax=cax)
+    cb.outline.set_linewidth(.3)
+    cax.tick_params(labelsize=5, length=1.5, width=.4, pad=1)
+    cb.set_label('Grid share without flexibility (%)', fontsize=5.3, labelpad=2)
+    panel(fig, 'g', 96 / W, fy(T3 - 4))
+
+    # ================= h 桑基图（1.2）
+    T4, H4 = 200, 34
+    ax_h = box(fig, 5, T4, 170, H4)
+    flows = sankey(ax_h)
+    panel(fig, 'h', .008, fy(T4 - 3))
+
+    # ================= 第五行：i 现状 vs 减配节省（对数轴）| j 减配后减排与接入容量相对现状
+    T5, H5 = 248, 44
+    ax_i = box(fig, 38, T5, 74, H5)
+    now = env.groupby('scenario').V.quantile([.1, .5, .9]).unstack()
+    tot = up.groupby('scenario').V_total.quantile([.1, .5, .9]).unstack()
+    sup = up.groupby('scenario').V_supply.median()
+    i_rows = []
+    for yi, s in zip(y, SCENARIOS):
+        a, b_ = now.loc[s], tot.loc[s]
+        ax_i.plot([a[.5], b_[.5]], [yi, yi], color=light(s, .5), lw=1.6, solid_capstyle='butt', zorder=1)
+        ax_i.plot([a[.1], a[.9]], [yi, yi], color=DARK, lw=.6, zorder=2)
+        ax_i.plot([b_[.1], b_[.9]], [yi, yi], color=DARK, lw=.6, zorder=2)
+        ax_i.scatter(a[.5], yi, s=11, color='white', edgecolors=DARK, lw=.6, zorder=3)
+        ax_i.scatter(sup[s], yi, s=9, marker='D', color=COLORS['SAI'], lw=0, zorder=3)
+        ax_i.scatter(b_[.5], yi, s=13, marker='s', color=shade(s), edgecolors='white', lw=.3, zorder=3)
+        ax_i.text(b_[.9] * 1.12, yi, f'×{b_[.5] / a[.5]:.0f}', va='center', fontsize=5.2, color=COLORS[use(s)])
+        i_rows.append({'scenario': s, 'current_p10': a[.1], 'current_median': a[.5], 'current_p90': a[.9],
+                       'supply_side_median': sup[s], 'downsizing_p10': b_[.1], 'downsizing_median': b_[.5],
+                       'downsizing_p90': b_[.9], 'ratio': b_[.5] / a[.5]})
+    ax_i.set_xscale('log')
+    ax_i.set_xlim(1.5, 2000)
+    ax_i.set_xticks([3, 10, 30, 100, 300, 1000], ['3', '10', '30', '100', '300', '1,000'])
+    ax_i.minorticks_off()
+    ax_i.set_ylim(-.6, len(y) - .4)
+    ax_i.spines['left'].set_visible(False)
+    scenario_axis(ax_i, SCENARIOS, y, outer=-.19)
+    ax_i.set_xlabel('Saving (USD per MWh, log scale)')
+    guides(ax_i)
+    ax_i.legend(handles=[Line2D([], [], marker='o', ls='none', markerfacecolor='white', markeredgecolor=DARK,
+                                markersize=3.4, label='Current'),
+                         Line2D([], [], marker='D', ls='none', color=COLORS['SAI'], markersize=2.8,
+                                label='Downsizing, supply side'),
+                         Line2D([], [], marker='s', ls='none', color='#8C8C8C', markersize=3.4,
+                                label='Downsizing, total'),
+                         Line2D([], [], color=DARK, lw=.6, label='P10–P90')],
+                loc='lower left', bbox_to_anchor=(0, 1.01), ncol=4, handlelength=1.2, columnspacing=.8,
+                fontsize=5.2, borderaxespad=0)
+    panel(fig, 'i', .008, fy(T5 - 8))
+
+    ax_j = box(fig, 126, T5, 48, H5)
+    r = up.groupby('scenario')[['r_em', 'r_cap']].quantile([.25, .5, .75]).unstack()
+    ax_j.axvspan(1, 2.4, color='#EEF5F4', lw=0, zorder=0)
+    ax_j.axvline(1, color='#8C8C8C', lw=.6, zorder=1)
+    j_rows = []
+    for yi, s in zip(y, SCENARIOS):
+        for col, off, mk, c in (('r_em', .16, 'o', EM_COLOR), ('r_cap', -.16, '^', CAP_COLOR)):
+            ax_j.plot([r.loc[s, (col, .25)], r.loc[s, (col, .75)]], [yi + off] * 2, color=c, lw=.6, alpha=.7)
+            ax_j.scatter(r.loc[s, (col, .5)], yi + off, s=10, marker=mk, color=c, lw=0, zorder=3)
+        j_rows.append({'scenario': s, **{f'{c}_{q}': r.loc[s, (c, q)] for c in ('r_em', 'r_cap') for q in (.25, .5, .75)}})
+    ax_j.set_xlim(.3, 2.4)
+    ax_j.set_xticks([.5, 1, 1.5, 2], ['0.5×', '1×', '1.5×', '2×'])
+    rows_axis(ax_j, y, 'Downsizing ÷ current flexibility\n(shaded: larger than current)')
+    tot_em, tot_cap = up.dEm.median(), up.dCap.median()
+    now_em, now_cap = up.dEm_now.median(), up.dCap_now.median()
+    ax_j.legend(handles=[Line2D([], [], marker='o', ls='none', color=EM_COLOR, markersize=3,
+                                label=f'Emission reduction ({now_em:.1f} → {tot_em:.1f} kg/MWh)'),
+                         Line2D([], [], marker='^', ls='none', color=CAP_COLOR, markersize=3,
+                                label=f'Capacity avoided ({now_cap:.1f}% → {tot_cap:.1f}%)')],
+                loc='lower left', bbox_to_anchor=(-.02, 1.01), ncol=1, handlelength=1, fontsize=5.2, borderaxespad=0)
+    panel(fig, 'j', 118 / W, fy(T5 - 8))
+
+    # ================= 第六行：k 成本基数 × 节省比例（1.4）| l 为柔性加卡的情境比例（1.4）
+    T6, H6 = 306, 30
+    ax_k = box(fig, 14, T6, 60, H6)
     X, Y = np.meshgrid(np.linspace(0, 36, 200), np.logspace(np.log10(60), np.log10(6000), 200))
     Z = X / 100 * Y
     levels = [1, 3, 10, 30, 100, 300, 1000]
-    ax_g.contourf(X, Y, Z, levels=levels, cmap=SEQ, norm=mpl.colors.LogNorm(1, 1000), alpha=.45, extend='both')
-    cs = ax_g.contour(X, Y, Z, levels=levels, colors='white', linewidths=.5)
-    ax_g.clabel(cs, fmt=lambda v: f'{v:g}', fontsize=4.6, inline=True)
-    rows_g = []
-    for sc in SCENARIOS:
-        c = COLORS[use(sc)]
-        lower = energy_share[sc] / 100 * energy_base[sc]
-        r_max = fleet_share[sc]
-        r = np.unique(np.r_[np.arange(0, r_max, 2.5), r_max])
-        w = r / r_max
-        base_r = energy_base[sc] + w * fleet_base[sc]
-        save_r = lower + r / 100 * fleet_base[sc]
-        x_r = save_r / base_r * 100
-        ax_g.plot(x_r, base_r, color=shade(sc), lw=.8, zorder=3)
-        ax_g.scatter(x_r[1:-1], base_r[1:-1], s=5, color=shade(sc), lw=0, zorder=4)
-        ax_g.scatter(x_r[0], base_r[0], marker='o', s=12, facecolors='white', edgecolors=c, lw=.7, zorder=5)
-        ax_g.scatter(x_r[-1], base_r[-1], marker='s', s=13, color=shade(sc), edgecolors='white', lw=.4, zorder=5)
-        rows_g.append(pd.DataFrame({'scenario': sc, 'servers_avoided_pct': r, 'cost_base_usd_mwh': base_r,
-                                    'saving_usd_mwh': save_r, 'share_of_base_pct': x_r}))
-    ax_g.set_yscale('log')
-    ax_g.set_xlim(0, 36)
-    ax_g.set_ylim(60, 6000)
-    ax_g.set_yticks([100, 1000], ['100', '1,000'])
-    ax_g.minorticks_off()
-    ax_g.tick_params(labelsize=5.2)
-    ax_g.set_xlabel('Share of the cost base saved (%)', fontsize=5.8)
-    ax_g.set_ylabel('Cost base (USD/MWh)', fontsize=5.8)
-    ax_g.legend(handles=[Line2D([], [], marker='o', ls='none', markerfacecolor='white', markeredgecolor='#666666',
-                                markersize=3.2, label='Current coordination\n(energy supply)'),
-                         Line2D([], [], marker='o', ls='-', lw=.8, color='#888888', markersize=1.8,
-                                label='Each dot: 2.5% more\nservers avoided'),
+    ax_k.contourf(X, Y, Z, levels=levels, cmap=SEQ, norm=mpl.colors.LogNorm(1, 1000), alpha=.45, extend='both')
+    cs = ax_k.contour(X, Y, Z, levels=levels, colors='white', linewidths=.5)
+    ax_k.clabel(cs, fmt=lambda v: f'{v:g}', fontsize=4.6, inline=True)
+    k_now = env.groupby('scenario')[['Vpct', 'base_cost']].median()
+    k_dn = up.groupby('scenario')[['eq_pct', 'base_eq']].median()
+    k_rows = []
+    for s in SCENARIOS:
+        x0, y0 = k_now.loc[s, 'Vpct'], k_now.loc[s, 'base_cost']
+        x1, y1 = k_dn.loc[s, 'eq_pct'], k_dn.loc[s, 'base_eq']
+        ax_k.annotate('', xy=(x1, y1), xytext=(x0, y0),
+                      arrowprops=dict(arrowstyle='-', color=shade(s), lw=.6, shrinkA=1.5, shrinkB=1.5), zorder=3)
+        ax_k.scatter(x0, y0, s=11, facecolors='white', edgecolors=COLORS[use(s)], lw=.7, zorder=4)
+        ax_k.scatter(x1, y1, s=12, marker='s', color=shade(s), edgecolors='white', lw=.3, zorder=4)
+        k_rows.append({'scenario': s, 'supply_cost_usd_mwh': y0, 'saving_share_of_supply_pct': x0,
+                       'equipment_cost_usd_mwh': y1, 'saving_share_of_equipment_pct': x1})
+    ax_k.set_yscale('log')
+    ax_k.set_xlim(0, 36)
+    ax_k.set_ylim(60, 6000)
+    ax_k.set_yticks([100, 1000], ['100', '1,000'])
+    ax_k.minorticks_off()
+    ax_k.set_xlabel('Share of the cost base saved (%)')
+    ax_k.set_ylabel('Cost base (USD/MWh)')
+    ax_k.legend(handles=[Line2D([], [], marker='o', ls='none', markerfacecolor='white', markeredgecolor='#666666',
+                                markersize=3.2, label='Current flexibility\n(supply cost)'),
                          Line2D([], [], marker='s', ls='none', color='#888888', markersize=3.2,
-                                label='Upper bound: downsizing\n(fleet + energy)')],
-                loc='upper left', bbox_to_anchor=(1.02, 1.0), fontsize=5, handletextpad=.3, borderaxespad=0)
-    panel(fig, 'g', .012, FY(.175))
+                                label='Downsizing\n(equipment cost)'),
+                         ],
+                loc='upper left', bbox_to_anchor=(1.02, 1.0), fontsize=5, handletextpad=.4, borderaxespad=0,
+                labelspacing=.9, facecolor='#D9E7E3', frameon=False)
+    ax_k.text(1.04, .3, 'White lines: saving\n(USD/MWh) = share\n× cost base', transform=ax_k.transAxes,
+              fontsize=5, color='#555555', va='top')
+    panel(fig, 'k', .008, fy(T6 - 4))
 
-    # ---------------- h 桑基图：能源侧节省从哪里来
-    ax_h = fig.add_axes([.03, 53 / H, .94, 44 / H])
-    flows, current = sankey(ax_h)
-    ax_u = fig.add_axes([.03, 4 / H, .94, 44 / H])
-    flows = pd.concat([flows, sankey_upper(ax_u, current)])
-    panel(fig, 'h', .012, (EXTRA - 3) / H)
+    ac = pd.read_csv(V42 / 'add-card-global.csv', encoding='utf-8-sig')
+    ax_l = box(fig, 126, T6, 48, H6)
+    for idle, c, lab in ((0., '#1B3F70', 'Idle cards switched off'), (.1, '#46A6B5', 'Idle cards draw 10% power')):
+        t = ac[ac.idle_scale.eq(idle)].sort_values('m')
+        ax_l.plot(t.m * 100, t.share_adding * 100, color=c, lw=1, marker='o', markersize=2.6, label=lab)
+    ax_l.set_xscale('log')
+    ax_l.set_xticks([.5, 1, 2, 3], ['0.5', '1', '2', '3'])
+    ax_l.minorticks_off()
+    ax_l.set_xlim(.42, 3.6)
+    ax_l.invert_xaxis()
+    ax_l.set_ylim(-3, 100)
+    ax_l.set_yticks([0, 25, 50, 75, 100])
+    ax_l.set_xlabel('Card price (% of market price)')
+    ax_l.set_ylabel('Cases adding cards (%)')
+    ax_l.text(3.4, 60, 'At market price, or with\nidle cards on standby:\nno case adds cards', ha='left', va='center',
+              fontsize=5, color='#555555')
+    guides(ax_l, 'both')
+    ax_l.legend(loc='upper left', bbox_to_anchor=(.2, 1.0), fontsize=5, handlelength=1.3, borderaxespad=.2)
+    panel(fig, 'l', 118 / W, fy(T6 - 4))
 
     export(fig, 'fig1')
 
@@ -389,12 +423,16 @@ def main():
     csv(lat_rows, 'fig1a_latitude')
     csv(pd.DataFrame(potential), 'fig1b')
     csv(pd.concat(ridge), 'fig1c')
-    csv(pd.DataFrame(rows), 'fig1e')
+    csv(pd.DataFrame(em_rows), 'fig1d')
+    csv(pd.DataFrame(cap_rows), 'fig1e')
     csv(d[['grid_id', 'lat', 'lon', 'grid_share', 'wind_share', 'saving_usd_mwh']], 'fig1f')
-    csv(pd.DataFrame({'scenario': SCENARIOS, 'current_coordination_usd_mwh': now.values, 'downsizing_usd_mwh': up.values, 'ratio': (up / now).values}), 'fig1d')
-    csv(pd.concat(rows_g), 'fig1g')
+    csv(g.reset_index(), 'fig1g')
     csv(flows, 'fig1h')
-    return pd.DataFrame(rows), rho_g, rho_w
+    csv(pd.DataFrame(i_rows), 'fig1i')
+    csv(pd.DataFrame(j_rows), 'fig1j')
+    csv(pd.DataFrame(k_rows), 'fig1k')
+    csv(ac, 'fig1l')
+    return rho_g, rho_w, rho_e, cont.round(1).to_dict()
 
 
 if __name__ == '__main__':
