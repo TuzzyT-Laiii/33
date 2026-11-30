@@ -162,13 +162,15 @@ def main():
     guides(ax_b, 'y')
 
     # 下：各用途四档的节省占不做协同时供能成本的比例（中位数；点色同上）
-    ax_p = fig.add_axes([.8, 131 / H, .08, 28 / H])
+    ax_p = fig.add_axes([.8, 131 / H, .13, 28 / H])
     groups = ['all'] + USES
     for i, u in enumerate(groups):
         g = p if u == 'all' else p[p.scenario.str.endswith(u)]
         md = g.groupby('intensity_of_max').V_pct_of_seq.median().loc[LEVELS].to_numpy()
         ax_p.plot([md.min(), md.max()], [i, i], color='#D0D0D0', lw=2.2, solid_capstyle='round', zorder=1)
         ax_p.scatter(md, [i] * len(md), s=14, color=GRAYS, edgecolors='white', lw=.4, zorder=3)
+        ax_p.text(1.02, i, f'{md.min():.1f}–{md.max():.1f}', transform=ax_p.get_yaxis_transform(), ha='left',
+                  va='center', fontsize=5, color=DARK, clip_on=False)
         rows_b.append(pd.DataFrame({'kind': 'pct_of_supply_cost_median', 'group': u, 'intensity_of_cap': LEVELS,
                                     'median_pct': md}))
     ax_p.set_yticks(range(len(groups)), ['All fleets'] + [GROUP[u] for u in USES], fontsize=5.4)
@@ -184,27 +186,6 @@ def main():
     ax_p.set_xlabel('% of supply\ncost', fontsize=6, labelpad=1)
     guides(ax_p, 'x')
 
-    # 右：节省占总成本（机群年化设备成本 + 供能成本）的比例（逐格比值的中位数），浅蓝底突出
-    dec = RESIDUAL.parent / 'supply-cost-decomposition-20261119'
-    tu = pd.read_csv(dec / 'sec1-3-by-use.csv').set_index(['use', 'intensity_of_max'])
-    ta = pd.read_csv(dec / 'sec1-3-all.csv').set_index('intensity_of_max')
-    ax_q = fig.add_axes([.895, 131 / H, .065, 28 / H])
-    ax_q.set_facecolor('#E3EEF6')
-    for i, u in enumerate(groups):
-        md = (ta if u == 'all' else tu.loc[u]).loc[LEVELS, 'saving_share_of_total_cost_median_pct'].to_numpy()
-        ax_q.plot([md.min(), md.max()], [i, i], color='#B9CCDD', lw=2.2, solid_capstyle='round', zorder=1)
-        ax_q.scatter(md, [i] * len(md), s=14, color=GRAYS, edgecolors='white', lw=.4, zorder=3)
-        ax_q.text(1.02, i, f'{md.max():.2f}', transform=ax_q.get_yaxis_transform(), ha='left', va='center',
-                  fontsize=5, fontweight='bold', color='#1B3F70', clip_on=False)
-        rows_b.append(pd.DataFrame({'kind': 'pct_of_total_cost_median', 'group': u, 'intensity_of_cap': LEVELS,
-                                    'median_pct': md}))
-    ax_q.set_ylim(len(groups) - .5, -.5)
-    ax_q.set_yticks([])
-    ax_q.set_xlim(0, 1)
-    ax_q.set_xticks([0, .5, 1], ['0', '0.5', '1'])
-    ax_q.tick_params(axis='x', labelsize=5.4)
-    ax_q.spines['left'].set_visible(False)
-    ax_q.set_xlabel('% of total\ncost', fontsize=6, labelpad=1, fontweight='bold', color='#1B3F70')
     panel(fig, 'b', .68, 1 - 3 / H)
 
     # ---------------- c 争用与互补：每条线在 0/25/50/75% 打点，左上拥挤处另放局部放大
