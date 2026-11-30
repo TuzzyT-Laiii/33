@@ -12,6 +12,8 @@
 | [图2](fig2.pdf) | a 环形分组柱：现有协同、减配上限、真实需求下卖推理、全卖四档（径向对数）；b 盈亏平衡售价区间条，标出市场价带与市场价 ÷ 减配盈亏平衡价；c 2025-06-02 至 06-15 逐时曲线（闲置 GPU vs 同均值外部需求，红区为需求超过闲置）；d 闲置 GPU 比例 × 每 MWh GPU 小时（等收益分区）；e 电价梯度：协同节省偏离的六边形密度与中位线 vs 全卖收入，右侧放大全卖 | 2.1 a、b、c；2.2 d；2.3 e |
 | [图3](fig3.pdf) | a 上限 75% 时每个网格 11 类机群中最低的协同节省（六边形格网）+ 直方图色标；b 实施成本存活曲线（2、3 美元/MWh 处 97%、90%）；c 争用与互补（占用闲置 vs 保留率，线尾直接标注）；d 保留率分解：转移电量比 × 每 MWh 价值比，背景为等保留率线；e 训练机群保留率 vs 风电占比 + 11 类机群秩相关 | 3.1 a、b；3.2 c、d；3.3 e |
 | [图4](fig4.pdf) | 按子论点排布 8 个子图。4.1：a 碳价 200 美元/吨比不收碳价多省的钱（等经纬度地图 + 上方经度柱 + 右侧纬度柱 + 海域直方图色标，参照 GeoSciPlot 21b97afa0d）、b 全球与六大洲多省的钱与协同减排的减少（左右分向条形，参照 GeoSciPlot 1a4badb023）；4.2：c 各用途节省下十分位从碳价 0 到 200 的变化（不接推理与推理 75%）；4.3：d 允许增减卡时减卡比例随推理强度的变化；4.4：e 2035 乐观路径协同节省倍数（版式同 a，柱以 1 为基线）、f 三条路径 2024→2030→2035 的轨迹（倍数 × 占供能成本比例，误差线为碳价 0–200）、g 储能时长 vs 倍数二维直方图、h 供能成本 vs 碳价放大倍数气泡图 | 4.1 a、b；4.2 c；4.3 d；4.4 e–h |
+| [主文图3](main3-learning.pdf) | 结果稿 v47 起由原图 4 拆出（技术降本，第三章）：a 2035 乐观路径节省倍数地图；b 三条路径轨迹；c 储能时长 vs 节省倍数；d 各路径省钱方式与占供能成本；e 各路径购电排放与柔性减排；f 2035 卡价路径下减配节省 vs 现状柔性；g 减卡比例随推理强度 | 3.1 a–d；3.2 e；3.3 f；3.4 g |
+| [主文图4](main4-carbon.pdf) | 结果稿 v47 起由原图 4 拆出（碳价，第四章）：a 碳价 200 多省的钱地图；b 全球与六大洲多省的钱与减排减少；c 碳价 0/100/200 省钱方式；d 各用途节省下十分位；e 供能成本 vs 碳价放大倍数 | 4.1 a–c；4.2 d；4.3 e |
 
 `source-data/` 为各面板数据（UTF-8 BOM CSV）。
 
@@ -41,7 +43,7 @@
 git archive origin/codex/paper-results1-figures-20261107 dc-flexibility-project/papers/demand-flexibility/figures/map-assets | tar -x -C dc-flexibility-project/.codex-temp/figs-en --strip-components=4
 python dc-flexibility-project/analysis/prepare_stable_limited_figs.py --runs <第三节 runs-compact.parquet> --part1 <PR #60 part1-summary.csv>
 cd dc-flexibility-project/analysis
-python plot_stable_limited_fig1.py; python plot_stable_limited_fig2.py; python plot_stable_limited_fig3.py; python plot_stable_limited_fig4.py
+python plot_stable_limited_fig1.py; python plot_stable_limited_fig2.py; python plot_stable_limited_fig3.py; python plot_stable_limited_fig4.py; python plot_stable_limited_fig34.py
 python plot_supply_cost_decomposition.py   # 附录图 S1
 ```
 

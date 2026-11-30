@@ -1,0 +1,64 @@
+﻿case,component,share_of_gross_pct,usd_mwh,share_of_supply_cost_median_pct
+2024,grid_energy,50.55884695,6.84586,
+2024,grid_capacity,21.71962678,2.94092,
+2024,carbon,19.3050712,2.61398,
+2024,storage,8.416455077,1.13962,
+2024,pct_CLD,,,9.2377
+2024,pct_HPC,,,11.295
+2024,pct_INF,,,3.56096
+2024,pct_SAI,,,9.83383
+2024,pct_TRN,,,12.3968
+2030 conservative,grid_energy,49.73810108,6.70679,
+2030 conservative,grid_capacity,21.67186658,2.92228,
+2030 conservative,carbon,18.77655421,2.53187,
+2030 conservative,storage,9.813478135,1.32327,
+2030 conservative,pct_CLD,,,9.69857
+2030 conservative,pct_HPC,,,12.0724
+2030 conservative,pct_INF,,,3.77342
+2030 conservative,pct_SAI,,,10.4811
+2030 conservative,pct_TRN,,,13.3066
+2030 moderate,grid_energy,43.86154029,5.55813,
+2030 moderate,grid_capacity,20.72563189,2.62635,
+2030 moderate,carbon,15.48044151,1.96168,
+2030 moderate,storage,19.93238631,2.52583,
+2030 moderate,pct_CLD,,,9.83103
+2030 moderate,pct_HPC,,,12.7279
+2030 moderate,pct_INF,,,3.9443
+2030 moderate,pct_SAI,,,11.355
+2030 moderate,pct_TRN,,,14.4584
+2030 advanced,grid_energy,26.26066421,2.66172,
+2030 advanced,grid_capacity,16.89886746,1.71283,
+2030 advanced,carbon,8.570322446,0.868668,
+2030 advanced,storage,48.27014588,4.89255,
+2030 advanced,pct_CLD,,,9.31875
+2030 advanced,pct_HPC,,,12.4034
+2030 advanced,pct_INF,,,3.66095
+2030 advanced,pct_SAI,,,11.775
+2030 advanced,pct_TRN,,,14.8427
+2035 conservative,grid_energy,49.27696131,6.61012,
+2035 conservative,grid_capacity,21.80559138,2.92505,
+2035 conservative,carbon,18.53287034,2.48604,
+2035 conservative,storage,10.38457696,1.39301,
+2035 conservative,pct_CLD,,,9.83071
+2035 conservative,pct_HPC,,,12.3203
+2035 conservative,pct_INF,,,3.82469
+2035 conservative,pct_SAI,,,10.6824
+2035 conservative,pct_TRN,,,13.6721
+2035 moderate,grid_energy,35.51382957,4.10656,
+2035 moderate,grid_capacity,19.53971498,2.25943,
+2035 moderate,carbon,11.83177423,1.36814,
+2035 moderate,storage,33.11468123,3.82914,
+2035 moderate,pct_CLD,,,10.0351
+2035 moderate,pct_HPC,,,13.1843
+2035 moderate,pct_INF,,,3.98946
+2035 moderate,pct_SAI,,,12.0713
+2035 moderate,pct_TRN,,,15.5138
+2035 advanced,grid_energy,18.93940099,1.42491,
+2035 advanced,grid_capacity,17.38999368,1.30834,
+2035 advanced,carbon,6.98133135,0.525242,
+2035 advanced,storage,56.68927399,4.26503,
+2035 advanced,pct_CLD,,,8.16087
+2035 advanced,pct_HPC,,,11.4631
+2035 advanced,pct_INF,,,3.05637
+2035 advanced,pct_SAI,,,11.0477
+2035 advanced,pct_TRN,,,15.0002
