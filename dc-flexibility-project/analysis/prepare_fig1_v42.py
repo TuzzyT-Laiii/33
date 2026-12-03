@@ -48,6 +48,8 @@ print(open(OUT / 'add-card-global.csv', encoding='utf-8-sig').read())
 a.groupby(['use', 'm', 'idle_scale']).agg(share_adding=('adds', 'mean'), n=('adds', 'size'),
                                            scenarios=('scenario', 'nunique')).reset_index() \
     .to_csv(OUT / 'add-card-global-by-use.csv', index=False, encoding='utf-8-sig')
+a.groupby(['scenario', 'm', 'idle_scale']).agg(share_adding=('adds', 'mean'), n=('adds', 'size')).reset_index() \
+    .to_csv(OUT / 'add-card-global-by-scenario.csv', index=False, encoding='utf-8-sig')
 a.groupby('scenario').idle_per_mw_full.median().rename('standby_mw_per_mw').reset_index() \
     .to_csv(OUT / 'standby-per-mw.csv', index=False, encoding='utf-8-sig')
 # 卡价 0.2–2 倍：八城市加卡检验（sec4-supplement-20261118，PR #83）
