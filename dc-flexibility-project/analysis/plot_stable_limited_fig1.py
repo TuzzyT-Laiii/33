@@ -10,7 +10,7 @@
 import matplotlib as mpl
 import matplotlib.pyplot as plt
 from matplotlib.lines import Line2D
-from matplotlib.patches import Patch
+from matplotlib.patches import Patch, Rectangle
 import numpy as np
 import pandas as pd
 from scipy.stats import gaussian_kde
@@ -267,9 +267,22 @@ def main():
                columnspacing=.7, borderaxespad=0)
     panel(fig, 'e', .008, fy(T4 - 4))
 
-    # ================= 第四行：f 现状 vs 减配节省（对数轴）| g 为柔性加卡的算例比例（1.4）
+    # ================= 第四行：f 少配算力比例 + 现状 vs 减配节省（对数轴）| g 机群 × 卡价的加卡比例 + 待机功耗（1.4）
     T5, H5 = 206, 44
-    ax_i = box(fig, 38, T5, 80, H5)
+    ax_cut = box(fig, 38, T5, 15, H5)
+    cut = up.groupby('scenario').cut.median()
+    for yi, s in zip(y, SCENARIOS):
+        ax_cut.barh(yi, cut[s], height=.62, color=light(s, .25), lw=0)
+        ax_cut.text(cut[s] + 1.2, yi, f'{cut[s]:.0f}', va='center', fontsize=5, color=DARK)
+    ax_cut.set_xlim(0, 45)
+    ax_cut.set_xticks([0, 20, 40])
+    ax_cut.set_ylim(-.6, len(y) - .4)
+    ax_cut.spines['left'].set_visible(False)
+    scenario_axis(ax_cut, SCENARIOS, y, outer=-.87)
+    ax_cut.set_xlabel('Servers\navoided (%)')
+    guides(ax_cut)
+
+    ax_i = box(fig, 57, T5, 50, H5)
     now = env.groupby('scenario').V.quantile([.1, .5, .9]).unstack()
     tot = up.groupby('scenario').V_total.quantile([.1, .5, .9]).unstack()
     sup = up.groupby('scenario').V_supply.median()
@@ -283,49 +296,81 @@ def main():
         ax_i.scatter(sup[s], yi, s=9, marker='D', color=COLORS['SAI'], lw=0, zorder=3)
         ax_i.scatter(b_[.5], yi, s=13, marker='s', color=shade(s), edgecolors='white', lw=.3, zorder=3)
         ax_i.text(b_[.9] * 1.12, yi, f'×{b_[.5] / a[.5]:.0f}', va='center', fontsize=5.2, color=COLORS[use(s)])
-        i_rows.append({'scenario': s, 'current_p10': a[.1], 'current_median': a[.5], 'current_p90': a[.9],
-                       'supply_side_median': sup[s], 'downsizing_p10': b_[.1], 'downsizing_median': b_[.5],
-                       'downsizing_p90': b_[.9], 'ratio': b_[.5] / a[.5]})
+        i_rows.append({'scenario': s, 'servers_avoided_pct': cut[s], 'current_p10': a[.1], 'current_median': a[.5],
+                       'current_p90': a[.9], 'supply_side_median': sup[s], 'downsizing_p10': b_[.1],
+                       'downsizing_median': b_[.5], 'downsizing_p90': b_[.9], 'ratio': b_[.5] / a[.5]})
     ax_i.set_xscale('log')
     ax_i.set_xlim(1.5, 2000)
     ax_i.set_xticks([3, 10, 30, 100, 300, 1000], ['3', '10', '30', '100', '300', '1,000'])
     ax_i.minorticks_off()
     ax_i.set_ylim(-.6, len(y) - .4)
+    ax_i.set_yticks([])
     ax_i.spines['left'].set_visible(False)
-    scenario_axis(ax_i, SCENARIOS, y, outer=-.176)
     ax_i.set_xlabel('Saving (USD per MWh, log scale)')
     guides(ax_i)
     ax_i.legend(handles=[Line2D([], [], marker='o', ls='none', markerfacecolor='white', markeredgecolor=DARK,
-                                markersize=3.4, label='Current'),
-                         Line2D([], [], marker='D', ls='none', color=COLORS['SAI'], markersize=2.8,
-                                label='Downsizing, supply side'),
+                                markersize=3.4, label='Current flexibility'),
                          Line2D([], [], marker='s', ls='none', color='#8C8C8C', markersize=3.4,
                                 label='Downsizing, total'),
-                         Line2D([], [], color=DARK, lw=.6, label='P10–P90')],
-                loc='lower left', bbox_to_anchor=(0, 1.01), ncol=4, handlelength=1.2, columnspacing=.8,
-                fontsize=5.2, borderaxespad=0)
+                         Line2D([], [], color=DARK, lw=.6, label='P10–P90 across cells'),
+                         Line2D([], [], marker='D', ls='none', color=COLORS['SAI'], markersize=2.8,
+                                label='Downsizing, supply side')],
+                loc='lower left', bbox_to_anchor=(-.02, 1.01), ncol=2, handlelength=1.2, columnspacing=.8,
+                fontsize=5, borderaxespad=0, labelspacing=.3)
     panel(fig, 'f', .008, fy(T5 - 8))
 
-    # ================= 第六行：k 成本基数 × 节省比例（1.4）| l 为柔性加卡的情境比例（1.4）
-    ac = pd.read_csv(V42 / 'add-card-global.csv', encoding='utf-8-sig')
-    ax_l = box(fig, 134, T5, 40, H5)
-    for idle, c, lab in ((0., '#1B3F70', 'Idle cards switched off'), (.1, '#46A6B5', 'Idle cards draw 10% power')):
-        t = ac[ac.idle_scale.eq(idle)].sort_values('m')
-        ax_l.plot(t.m * 100, t.share_adding * 100, color=c, lw=1, marker='o', markersize=2.6, label=lab)
-    ax_l.set_xscale('log')
-    ax_l.set_xticks([.5, 1, 2, 3], ['0.5', '1', '2', '3'])
-    ax_l.minorticks_off()
-    ax_l.set_xlim(.42, 3.6)
-    ax_l.invert_xaxis()
-    ax_l.set_ylim(-3, 100)
-    ax_l.set_yticks([0, 25, 50, 75, 100])
-    ax_l.set_xlabel('Card price (% of market price)')
-    ax_l.set_ylabel('Cases adding cards (%)')
-    ax_l.text(3.4, 55, 'At market price, or\nwith idle cards on\nstandby: none', ha='left', va='center',
-              fontsize=5, color='#555555')
-    guides(ax_l, 'both')
-    ax_l.legend(loc='lower left', bbox_to_anchor=(-.05, 1.01), fontsize=5, handlelength=1.3, borderaxespad=0)
-    panel(fig, 'g', 124 / W, fy(T5 - 8))
+    # g：临界卡价（森林图，与 f 共用 11 行）。点为一半算例加卡时的卡价（占市价 %），区间延伸到只有 10% 算例加卡时的卡价；
+    #    由全球 294 格在 0.5%、1%、2%、3% 四档（闲置卡可关机）的加卡比例按对数卡价线性插值；0.5% 时仍不到一半加卡的画左向箭头。
+    #    竖直虚线为市价，浅色带为学习曲线推算的 2035 年每 MW 卡价（市价的 22%–192%）；卡价 20%–200% 的八城市检验无一加卡。
+    bs = pd.read_csv(V42 / 'add-card-global-by-scenario.csv', encoding='utf-8-sig')
+    bs = bs[bs.idle_scale.eq(0)].pivot_table(index='scenario', columns='m', values='share_adding') * 100
+    ms = np.array([.005, .01, .02, .03])
+
+    def threshold(row, q):
+        v = row.reindex(ms).to_numpy()
+        if v[0] < q:
+            return np.nan
+        if v[-1] >= q:
+            return ms[-1] * 100
+        i = int(np.where(v < q)[0][0])
+        return float(np.exp(np.interp(q, [v[i], v[i - 1]], [np.log(ms[i]), np.log(ms[i - 1])])) * 100)
+
+    ax_g = box(fig, 116, T5, 58, H5)
+    ax_g.axvspan(22, 192, color='#E8F1EF', lw=0, zorder=0)
+    ax_g.axvline(100, color='#7A7A7A', lw=.9, ls=(0, (3, 2)), zorder=1)
+    g_rows = []
+    for yi, s_ in zip(y, SCENARIOS):
+        p50, p10 = threshold(bs.loc[s_], 50), threshold(bs.loc[s_], 10)
+        col = COLORS[use(s_)]
+        if np.isnan(p50):
+            ax_g.annotate('', xy=(.22, yi), xytext=(.5, yi),
+                          arrowprops=dict(arrowstyle='-|>', color=col, lw=.9, mutation_scale=5), zorder=3)
+            ax_g.text(.53, yi, f'{bs.loc[s_, .005]:.1f}% add at 0.5%', va='center', ha='left', fontsize=4.6, color=col)
+        else:
+            ax_g.errorbar(p50, yi, xerr=[[0], [p10 - p50]], fmt='none', ecolor=col, elinewidth=.9, capsize=1.8,
+                          capthick=.9, zorder=2)
+            ax_g.scatter(p50, yi, s=16, color=col, edgecolors='white', lw=.4, zorder=3)
+            ax_g.text(p10 * 1.12, yi, f'{p50:.1f}%', va='center', ha='left', fontsize=4.8, color=col)
+        g_rows.append({'scenario': s_, 'price_pct_half_add': p50, 'price_pct_tenth_add': p10,
+                       **{f'share_adding_pct_at_{m * 100:g}pct': bs.loc[s_, m] for m in ms}})
+    ax_g.text(140, len(y) - .55, '2035\nprojected', ha='center', va='top', fontsize=4.8, color='#3F7F72')
+    ax_g.text(92, -.55, 'Market\nprice', ha='right', va='bottom', fontsize=4.8, color='#555555')
+    ax_g.set_xscale('log')
+    ax_g.set_xlim(.2, 300)
+    ax_g.set_xticks([.3, 1, 3, 10, 30, 100], ['0.3', '1', '3', '10', '30', '100'])
+    ax_g.minorticks_off()
+    ax_g.set_ylim(-.6, len(y) - .4)
+    ax_g.set_yticks([])
+    ax_g.spines['left'].set_visible(False)
+    ax_g.set_xlabel('Card price at which cards are added\n(% of market price, log scale)')
+    guides(ax_g)
+    ax_g.legend(handles=[Line2D([], [], marker='o', ls='none', color='#777777', markersize=3.4,
+                                label='Half of cases add cards'),
+                         Line2D([], [], color='#777777', lw=.9, marker='|', markersize=4,
+                                label='Line ends where 10% of cases add')],
+                loc='lower left', bbox_to_anchor=(-.02, 1.01), ncol=2, fontsize=5, handlelength=1.2,
+                columnspacing=.8, borderaxespad=0)
+    panel(fig, 'g', 110 / W, fy(T5 - 8))
 
     export(fig, 'fig1')
 
@@ -338,7 +383,7 @@ def main():
     csv(flows, 'fig1e')
     csv(uses, 'fig1e_by_use')
     csv(pd.DataFrame(i_rows), 'fig1f')
-    csv(ac, 'fig1g')
+    csv(pd.DataFrame(g_rows), 'fig1g')
 
 
 if __name__ == '__main__':
